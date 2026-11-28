@@ -2,6 +2,21 @@ using WixToolset.BootstrapperApplicationApi;
 
 namespace SakuBA;
 
+/// <summary>
+/// Стадии "чистой переустановки": сначала полное удаление, затем установка с нуля.
+/// </summary>
+public enum ReinstallStage
+{
+    /// <summary>Переустановка не выполняется.</summary>
+    None,
+    /// <summary>Выполняется удаление (Uninstall) — первая половина переустановки.</summary>
+    Uninstalling,
+    /// <summary>Удаление завершено, ждём повторного Detect, чтобы движок обновил состояние пакетов.</summary>
+    Redetecting,
+    /// <summary>Выполняется установка (Install) — вторая половина переустановки.</summary>
+    Installing,
+}
+
 public class Model
 {
     private const string BurnInstallDirectoryVariable = "InstallFolder";
@@ -23,6 +38,9 @@ public class Model
     public int Result { get; set; }
     public string Version { get; private set; }
     public LaunchAction PlannedAction { get; set; }
+
+    /// <summary>Текущая стадия чистой переустановки (Uninstall -> Detect -> Install).</summary>
+    public ReinstallStage ReinstallStage { get; set; }
 
     public string InstallDirectory
     {

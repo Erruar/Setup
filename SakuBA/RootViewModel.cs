@@ -41,6 +41,14 @@ public enum InstallationState
     Failed,
 }
 
+public enum PawnIoState
+{
+    /// <summary>Detect ещё не завершён (или пакет PawnIO не найден в цепочке).</summary>
+    Unknown,
+    Missing,
+    Installed,
+}
+
 public enum InstallerScenario
 {
     FreshInstall,
@@ -60,8 +68,7 @@ public class RootViewModel : PropertyNotifyBase
     public RootViewModel()
     {
         _isEnglish = !CultureInfo.InstalledUICulture.Name.StartsWith("ru", StringComparison.OrdinalIgnoreCase);
-            
-        _uninstalling = SakuBA_App.Model?.Command?.Action == LaunchAction.Uninstall;
+
         ProgressViewModel = new ProgressViewModel(this); 
         UpdateViewModel = new UpdateViewModel(this);
         InstallationViewModel = new InstallationViewModel(this);
@@ -77,7 +84,13 @@ public class RootViewModel : PropertyNotifyBase
     public InstallationState PreApplyState { get; set; }
     public string Title => "Saku Overclock";
 
-    private readonly bool _uninstalling;
+    /// <summary>
+    /// true, если завершённая операция — именно удаление (а не установка/переустановка).
+    /// Считается по реально выполненному действию, а не по аргументам запуска:
+    /// при переустановке из окна "Установка и удаление программ" аргумент всегда /uninstall,
+    /// но результатом всё равно должна быть установленная программа.
+    /// </summary>
+    private static bool IsUninstallResult => SakuBA_App.Model?.PlannedAction == LaunchAction.Uninstall;
     #endregion
 
     #region Localization & Scenario Core Logic
@@ -159,8 +172,8 @@ public class RootViewModel : PropertyNotifyBase
         InstallerScenario.FreshInstall => IsEnglish ? "Install Saku Overclock?" : "Установить Saku Overclock?",
         InstallerScenario.AlreadyInstalled => IsEnglish ? "Saku Overclock is already installed" : "Saku Overclock уже установлено",
         InstallerScenario.Uninstall => IsEnglish ? "Uninstall Saku Overclock?" : "Удалить Saku Overclock?",
-        InstallerScenario.Success => IsEnglish ? (_uninstalling ? "Saku Overclock successfully uninstalled" : "Installation Completed Successfully!") 
-            : (_uninstalling ? "Saku Overclock успешно удалено" : "Установка успешно завершена!"),
+        InstallerScenario.Success => IsEnglish ? (IsUninstallResult ? "Saku Overclock successfully uninstalled" : "Installation Completed Successfully!") 
+            : (IsUninstallResult ? "Saku Overclock успешно удалено" : "Установка успешно завершена!"),
         _ => string.Empty
     };
 
@@ -187,11 +200,37 @@ public class RootViewModel : PropertyNotifyBase
     public string LocalizedSourceLabel => IsEnglish ? "Source: " : "Источник: ";
     public string LocalizedFeaturesLabel => IsEnglish ? "Features:" : "Возможности:";
 
-    public List<string> LocalizedFeaturesList => IsEnglish
-        ? ["Uses all system resources", "Run as administrator", "Install service on this computer"]
-        : ["Использует все системные ресурсы", "Запуск от имени администратора", "Установить службу на этом компьютере"];
-        
-    public Visibility PrimaryButtonVisibility => CurrentScenario == InstallerScenario.Success && _uninstalling 
+    public List<string> LocalizedFeaturesList
+    {
+        get
+        {
+            var features = IsEnglish
+                ? new List<string> { "Uses all system resources", "Run as administrator", "Install service on this computer" }
+                : new List<string> { "Использует все системные ресурсы", "Запуск от имени администратора", "Установить службу на этом компьютере" };
+
+            // Показываем статус драйвера PawnIO только там, где что-то будет устанавливаться
+            if (CurrentScenario is InstallerScenario.FreshInstall or InstallerScenario.AlreadyInstalled)
+            {
+                switch (PawnIoState)
+                {
+                    case PawnIoState.Missing:
+                        features.Add(IsEnglish
+                            ? "Download and install PawnIO driver (required)"
+                            : "Скачать и установить драйвер PawnIO (необходим для работы)");
+                        break;
+                    case PawnIoState.Installed:
+                        features.Add(IsEnglish
+                            ? "PawnIO driver is already installed"
+                            : "Драйвер PawnIO уже установлен");
+                        break;
+                }
+            }
+
+            return features;
+        }
+    }
+
+    public Visibility PrimaryButtonVisibility => CurrentScenario == InstallerScenario.Success && IsUninstallResult 
         ? Visibility.Collapsed 
         : Visibility.Visible;
 
@@ -208,6 +247,9 @@ public class RootViewModel : PropertyNotifyBase
                 SakuBA_App.Plan(LaunchAction.Install);
                 break;
             case InstallerScenario.AlreadyInstalled:
+                // Переустановка (в т.ч. той же версии): полное удаление, затем чистая установка
+                SakuBA_App.Reinstall();
+                break;
             case InstallerScenario.Uninstall:
                 // Сценарий Удаления (Uninstall)
                 SakuBA_App.Plan(LaunchAction.Uninstall);
@@ -231,8 +273,8 @@ public class RootViewModel : PropertyNotifyBase
                 SakuBA_App.View?.Close();
                 break;
             case InstallerScenario.Uninstall:
-                // Сценарий Переустановки (Repair)
-                SakuBA_App.Plan(LaunchAction.Repair);
+                // Переустановка: полное удаление, затем чистая установка (НЕ Repair)
+                SakuBA_App.Reinstall();
                 break;
             case InstallerScenario.Success:
                 SakuBA_App.View?.Close();
@@ -296,6 +338,20 @@ public class RootViewModel : PropertyNotifyBase
             {
                 field = value;
                 base.OnPropertyChanged(nameof(UpgradeDetectState));
+            }
+        }
+    }
+
+    public PawnIoState PawnIoState
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                base.OnPropertyChanged(nameof(PawnIoState));
+                base.OnPropertyChanged(nameof(LocalizedFeaturesList));
             }
         }
     }

@@ -38,6 +38,21 @@ public class SakuBA_App : BootstrapperApplication
         Model?.Engine?.Plan(action, BundleScope.Default);
     }
 
+    /// <summary>
+    /// Чистая переустановка: сначала полностью удаляем установленную копию (Uninstall),
+    /// и только потом ставим с нуля (Install). Продолжение (Detect -> Install) выполняется
+    /// в InstallationViewModel.ApplyComplete / DetectComplete.
+    /// Repair для переустановки не используется: он лишь "чинит" существующие файлы.
+    /// </summary>
+    public static void Reinstall()
+    {
+        if (Model == null)
+            return;
+
+        Model.ReinstallStage = ReinstallStage.Uninstalling;
+        Plan(LaunchAction.Uninstall);
+    }
+
     protected override void Run()
     {
         Model = new Model(this);

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <Bundle Name="Saku Overclock"
           Manufacturer="Saku Labs Inc"
@@ -16,7 +17,40 @@
       <Payload SourceFile="$(var.SakuBABinDir)\WixToolset.BootstrapperApplicationApi.dll" />
     </BootstrapperApplication>
 
+    <!-- Детект PawnIO: тот же признак, что и в приложении (Helpers/Driver):
+         HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO, значение DisplayVersion.
+         Bitness="always64": установщик PawnIO регистрируется в 64-битной ветке реестра. -->
+    <util:RegistrySearch Id="SearchPawnIO"
+                         Root="HKLM"
+                         Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO"
+                         Value="DisplayVersion"
+                         Result="exists"
+                         Variable="PawnIOInstalled"
+                         Bitness="always64" />
+
     <Chain>
+      <!-- PawnIO ставится ПЕРВЫМ: служба SakuOverclockService зависит от службы "PawnIO"
+           (ServiceDependency в SakuMsi.wxs), без драйвера служба не запустится.
+           Установщик не вшит в бандл (экономим размер), а скачивается с GitHub и проверяется по SHA-512.
+           Permanent="yes": PawnIO — общий драйвер (им пользуются и другие программы), поэтому при
+           удалении/переустановке Saku Overclock он не удаляется.
+           При обновлении версии PawnIO нужно поменять DownloadUrl, Hash, Size и Version. -->
+      <ExePackage Id="PawnIO"
+                  DisplayName="PawnIO driver"
+                  DetectCondition="PawnIOInstalled"
+                  InstallArguments="-install -silent"
+                  PerMachine="yes"
+                  Permanent="yes"
+                  Vital="yes">
+        <ExePackagePayload Name="PawnIO_setup.exe"
+                           DownloadUrl="https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"
+                           Hash="9415a97341dfc69d34c4f7f5081e70782ba712d8ea7d0c2ea2b44a0e90b1567cd53e400b3d29562b723d3763e0ff00116e97e2072d3fefc3a1821413aa937afd"
+                           Size="3410960"
+                           Version="2.2.0.0"
+                           ProductName="PawnIO"
+                           Description="PawnIO Setup" />
+      </ExePackage>
+
       <MsiPackage Id="SakuMsiPackage"
                   SourceFile="$(var.SakuMsi.TargetPath)"
                   Vital="yes" />

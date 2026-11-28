@@ -120,7 +120,16 @@ public class ProgressViewModel : PropertyNotifyBase
 
     private void ApplyBegin(object? sender, ApplyBeginEventArgs e)
     {
-        _progressPhases = e.PhaseCount;
+        lock (this)
+        {
+            _progressPhases = e.PhaseCount;
+
+            // Чистая переустановка выполняет два Apply подряд (Uninstall, затем Install):
+            // сбрасываем накопленный прогресс, иначе вторая фаза стартует со 100%.
+            _cacheProgress = 0;
+            _executeProgress = 0;
+            Progress = 0;
+        }
     }
 
     private void ApplyProgress(object? sender, ProgressEventArgs e)

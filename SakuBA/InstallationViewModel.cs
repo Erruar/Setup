@@ -11,6 +11,9 @@ namespace SakuBA;
 
 public class InstallationViewModel : PropertyNotifyBase
 {
+    /// <summary>Id пакета PawnIO в Chain бандла (SakuBundle.wxs).</summary>
+    private const string PawnIoPackageId = "PawnIO";
+
     private readonly RootViewModel _root;
     private readonly Dictionary<string, int> _downloadRetries;
 
@@ -23,6 +26,7 @@ public class InstallationViewModel : PropertyNotifyBase
 
         SakuBA_App.Model?.Bootstrapper.DetectBegin += DetectBegin;
         SakuBA_App.Model?.Bootstrapper.DetectRelatedBundle += DetectedRelatedBundle;
+        SakuBA_App.Model?.Bootstrapper.DetectPackageComplete += DetectedPackageComplete;
         SakuBA_App.Model?.Bootstrapper.DetectComplete += DetectComplete;
         SakuBA_App.Model?.Bootstrapper.PlanPackageBegin += PlanPackageBegin;
         SakuBA_App.Model?.Bootstrapper.PlanComplete += PlanComplete;
@@ -233,8 +237,38 @@ public class InstallationViewModel : PropertyNotifyBase
         }
     }
 
+    private void DetectedPackageComplete(object? sender, DetectPackageCompleteEventArgs e)
+    {
+        // Состояние PawnIO определяется DetectCondition пакета (проверка раздела Uninstall\PawnIO в реестре).
+        // Показываем его пользователю в окне установщика.
+        if (string.Equals(e.PackageId, PawnIoPackageId, StringComparison.OrdinalIgnoreCase))
+        {
+            _root.PawnIoState = e.State == PackageState.Present ? PawnIoState.Installed : PawnIoState.Missing;
+        }
+    }
+
     private void DetectComplete(object? sender, DetectCompleteEventArgs e)
     {
+        // Вторая половина чистой переустановки: удаление завершено, движок заново определил состояние
+        // (пакеты теперь Absent) — планируем установку с нуля.
+        if (SakuBA_App.Model is { ReinstallStage: ReinstallStage.Redetecting })
+        {
+            if (Hresult.Succeeded(e.Status))
+            {
+                SakuBA_App.Model.Engine?.Log(LogLevel.Verbose, "Reinstall: uninstall finished, planning clean install.");
+                SakuBA_App.Model.ReinstallStage = ReinstallStage.Installing;
+                SakuBA_App.Plan(LaunchAction.Install);
+            }
+            else
+            {
+                SakuBA_App.Model.ReinstallStage = ReinstallStage.None;
+                _root.InstallState = InstallationState.Failed;
+            }
+
+            _root.Dispatcher?.Invoke(CommandManager.InvalidateRequerySuggested);
+            return;
+        }
+
         if (_root.InstallState != InstallationState.Applied && _root.InstallState != InstallationState.Failed)
         {
             // Avoid Waiting when installation already completed
@@ -262,8 +296,20 @@ public class InstallationViewModel : PropertyNotifyBase
                 }
                 else if (SakuBA_App.Model.Command.Display != Display.Full && SakuBA_App.Model.Engine != null)
                 {
-                    SakuBA_App.Model.Engine.Log(LogLevel.Verbose, "Invoking automatic plan for non-interactive mode.");
-                    SakuBA_App.Plan(SakuBA_App.Model.Command.Action);
+                    if (SakuBA_App.Model.Command.Action == LaunchAction.Install
+                        && _root.DetectState == DetectionState.Present
+                        && _root.UpgradeDetectState != UpgradeDetectionState.Newer)
+                    {
+                        // Та же сборка уже установлена: обычный Install ничего бы не сделал,
+                        // поэтому, как и в интерфейсе, делаем чистую переустановку.
+                        SakuBA_App.Model.Engine.Log(LogLevel.Verbose, "Invoking automatic clean reinstall for non-interactive mode.");
+                        SakuBA_App.Reinstall();
+                    }
+                    else
+                    {
+                        SakuBA_App.Model.Engine.Log(LogLevel.Verbose, "Invoking automatic plan for non-interactive mode.");
+                        SakuBA_App.Plan(SakuBA_App.Model.Command.Action);
+                    }
                 }
             }
             else
@@ -382,6 +428,30 @@ public class InstallationViewModel : PropertyNotifyBase
 
     private void ApplyComplete(object? sender, ApplyCompleteEventArgs e)
     {
+        var model = SakuBA_App.Model;
+
+        // Первая половина чистой переустановки (полное удаление) завершена.
+        if (model is { ReinstallStage: ReinstallStage.Uninstalling })
+        {
+            if (Hresult.Succeeded(e.Status) && !_root.Canceled)
+            {
+                // Остаёмся в "прогрессе" (Planning), заново определяем состояние и ставим с нуля —
+                // продолжение в DetectComplete. Detect обязателен: после удаления состояние пакетов изменилось.
+                model.Engine?.Log(LogLevel.Verbose, "Reinstall: uninstall phase complete, re-detecting.");
+                model.ReinstallStage = ReinstallStage.Redetecting;
+                _root.InstallState = InstallationState.Planning;
+                model.Engine?.Detect();
+                return;
+            }
+
+            // Удаление не удалось или отменено — переустановку не продолжаем.
+            model.ReinstallStage = ReinstallStage.None;
+        }
+        else if (model is { ReinstallStage: ReinstallStage.Installing })
+        {
+            model.ReinstallStage = ReinstallStage.None;
+        }
+
         SakuBA_App.Model?.Result = e.Status;
 
         if (_root.InstallState != _root.PreApplyState)
