@@ -136,7 +136,7 @@
          Return="ignore": если процессов нет, taskkill возвращает ошибку — это нормально. -->
     <CustomAction Id="KillSakuProcesses"
                   Directory="SystemFolder"
-                  ExeCommand="&quot;[SystemFolder]taskkill.exe&quot; /F /IM &quot;Saku Overclock.exe&quot; /IM &quot;Saku Overclock.Overlay.exe&quot; /IM &quot;Saku Overclock.Service.exe&quot;"
+                  ExeCommand="&quot;[SystemFolder]taskkill.exe&quot; /F /IM &quot;Saku Overclock.exe&quot; /IM &quot;Saku Overclock.Overlay.exe&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
