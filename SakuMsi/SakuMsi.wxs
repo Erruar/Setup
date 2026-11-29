@@ -14,6 +14,10 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of Saku Overclock is already installed." 
                   Schedule="afterInstallInitialize"/>
 
+    <!-- Процессы закрываем сами (CloseApplication + KillSakuProcesses ниже). Restart Manager в тихом режиме
+         долго пытается закрыть программы, а при неудаче откладывает замену занятых файлов до перезагрузки. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
     <Icon Id="AppIcon" SourceFile="$(PublishDir)\Assets\WindowIcon.ico" />
 
     <Feature Id="MainFeature" Level="1">
@@ -126,11 +130,34 @@
               FileRef="OverlayExeFile"
               ExeCommand="" />
 
+    <!-- Страховка: жёстко завершаем клиент, Overlay и службу ПОСЛЕ остановки/удаления службы
+         (иначе служба может перезапустить Overlay), но ДО RemoveFiles/InstallFiles.
+         Без /T: клиент может быть родителем запущенного установщика (обновление из приложения).
+         Return="ignore": если процессов нет, taskkill возвращает ошибку — это нормально. -->
+    <CustomAction Id="KillSakuProcesses"
+                  Directory="SystemFolder"
+                  ExeCommand="&quot;[SystemFolder]taskkill.exe&quot; /F /IM &quot;Saku Overclock.exe&quot; /IM &quot;Saku Overclock.Overlay.exe&quot; /IM &quot;Saku Overclock.Service.exe&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
     <InstallExecuteSequence>
+      <Custom Action="KillSakuProcesses" After="DeleteServices" />
       <Custom Action="LaunchOverlayAfterInstall"
               After="InstallFinalize"
               Condition="NOT Installed" />
     </InstallExecuteSequence>
+
+    <util:CloseApplication Id="CloseClient"
+                           Target="Saku Overclock.exe"
+                           CloseMessage="yes"
+                           EndSessionMessage="yes"
+                           ElevatedCloseMessage="yes"
+                           ElevatedEndSessionMessage="yes"
+                           RebootPrompt="no"
+                           PromptToContinue="no"
+                           TerminateProcess="1"
+                           Timeout="5" />
 
     <util:CloseApplication Id="CloseOverlay"
                            Target="Saku Overclock.Overlay.exe"
