@@ -134,14 +134,32 @@
          (иначе служба может перезапустить Overlay), но ДО RemoveFiles/InstallFiles.
          Без /T: клиент может быть родителем запущенного установщика (обновление из приложения).
          Return="ignore": если процессов нет, taskkill возвращает ошибку — это нормально. -->
+    <SetProperty Id="KillSakuProcesses"
+                  Value="&quot;[SystemFolder]taskkill.exe&quot; /F /IM &quot;Saku Overclock.exe&quot; /IM &quot;Saku Overclock.Overlay.exe&quot;"
+                  Before="KillSakuProcesses"
+                  Sequence="execute" />
+
     <CustomAction Id="KillSakuProcesses"
-                  Directory="SystemFolder"
-                  ExeCommand="&quot;[SystemFolder]taskkill.exe&quot; /F /IM &quot;Saku Overclock.exe&quot; /IM &quot;Saku Overclock.Overlay.exe&quot;"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <SetProperty Id="DeleteLegacyAutostartTask"
+                Value="&quot;[System64Folder]schtasks.exe&quot; /Delete /TN &quot;Saku Overclock&quot; /F"
+                Before="DeleteLegacyAutostartTask"
+                Sequence="execute" />
+
+    <CustomAction Id="DeleteLegacyAutostartTask"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="DeleteLegacyAutostartTask" Before="InstallFinalize" />
       <Custom Action="KillSakuProcesses" After="DeleteServices" />
       <Custom Action="LaunchOverlayAfterInstall"
               After="InstallFinalize"
